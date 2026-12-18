@@ -1,0 +1,5 @@
+MY-SETUP.local.md
+scripts/.local-pids
+scripts/.logs/
+node_modules/
+*.pem

@@ -1,0 +1,57 @@
+# quote-service: a Deployment (runs the pods) + a Service of type LoadBalancer (gives it a public address)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quote-service
+  namespace: focusquest
+  labels:
+    app: quote-service
+spec:
+  replicas: 1            # 1 copy only, because data is kept in memory
+  selector:
+    matchLabels:
+      app: quote-service       # manage pods that carry this label
+  template:
+    metadata:
+      labels:
+        app: quote-service
+    spec:
+      containers:
+        - name: quote-service
+          image: sourendu05/focusquest-quote-service:v3   # image on Docker Hub (user/name:tag)
+          ports:
+            - containerPort: 3000
+          readinessProbe:          # only send traffic once /health answers
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:           # restart the container if /health stops answering
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 25m
+              memory: 48Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: quote-service          # this name is also the DNS name other pods use, e.g. http://quote-service
+  namespace: focusquest
+  labels:
+    app: quote-service
+spec:
+  type: LoadBalancer     # AWS creates a public load balancer for this service
+  selector:
+    app: quote-service         # send traffic to pods with this label
+  ports:
+    - port: 80           # port of the load balancer / service
+      targetPort: 3000   # port the container listens on

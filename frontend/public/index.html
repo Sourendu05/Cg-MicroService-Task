@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FocusQuest</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --muted:#94a3b8; --text:#e2e8f0; --accent:#22c55e; --warn:#f59e0b; --bad:#ef4444; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,Segoe UI,Arial,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:16px 24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-bottom:1px solid #334155; }
+  h1 { margin:0; font-size:22px; } h2 { margin:0 0 10px; font-size:15px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+  .quote { color:var(--muted); font-style:italic; font-size:14px; }
+  main { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:16px; padding:16px 24px; }
+  .card { background:var(--card); border-radius:12px; padding:16px; }
+  button { background:var(--accent); color:#04210f; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
+  button.alt { background:#334155; color:var(--text); }
+  input { background:#0f172a; border:1px solid #334155; color:var(--text); border-radius:8px; padding:8px; width:100%; }
+  .row { display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; align-items:center; }
+  .timer { font-size:48px; font-weight:700; text-align:center; margin:6px 0; font-variant-numeric:tabular-nums; }
+  .stat { display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px solid #334155; }
+  .bar { height:8px; background:#334155; border-radius:4px; overflow:hidden; margin-top:6px; } .bar>div { height:100%; background:var(--accent); width:0; transition:width .4s; }
+  ul { list-style:none; margin:0; padding:0; } li { padding:5px 0; border-bottom:1px solid #334155; font-size:14px; }
+  .done { text-decoration:line-through; color:var(--muted); }
+  .badge { display:inline-block; background:#334155; padding:4px 10px; border-radius:99px; margin:3px; font-size:13px; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; } .up{background:var(--accent)} .down{background:var(--bad)}
+  .svc { display:inline-block; width:48%; font-size:13px; }
+  .muted { color:var(--muted); font-size:13px; }
+  #login { max-width:380px; margin:12vh auto; }
+</style>
+</head>
+<body>
+<div id="login" class="card">
+  <h1>FocusQuest</h1>
+  <p class="muted">Focus. Earn XP. Keep your streak. Unlock badges.</p>
+  <input id="name" placeholder="Pick a username (letters/numbers)" maxlength="20">
+  <div class="row"><button onclick="join()">Start quest</button></div>
+  <p id="loginErr" class="muted"></p>
+</div>
+
+<div id="app" style="display:none">
+  <header>
+    <h1>FocusQuest - <span id="who"></span></h1>
+    <div class="quote" id="quote">...</div>
+  </header>
+  <main>
+    <section class="card">
+      <h2>1. How do you feel?</h2>
+      <div class="row" id="moods"></div>
+      <p class="muted" id="tip"></p>
+      <h2 style="margin-top:14px">2. Focus session</h2>
+      <div class="timer" id="timer">25:00</div>
+      <div class="row">
+        <button onclick="startTimer()">Start timer</button>
+        <button class="alt" onclick="logNow()" title="Skips waiting: logs the session right now">Demo: log now</button>
+      </div>
+      <p class="muted" id="result"></p>
+    </section>
+
+    <section class="card">
+      <h2>Progress</h2>
+      <div class="stat"><span>Level</span><b id="level">1</b></div>
+      <div class="stat"><span>XP</span><b id="xp">0</b></div>
+      <div class="bar"><div id="xpbar"></div></div>
+      <div class="stat" style="margin-top:8px"><span>Streak (days)</span><b id="streak">0</b></div>
+      <div class="stat"><span>Sessions</span><b id="sessions">0</b></div>
+      <div class="stat"><span>Focus minutes</span><b id="minutes">0</b></div>
+      <div class="stat"><span>Tasks done</span><b id="tasksDone">0</b></div>
+      <h2 style="margin-top:14px">Badges</h2>
+      <div id="badges" class="muted">None yet</div>
+    </section>
+
+    <section class="card">
+      <h2>Tasks</h2>
+      <div class="row"><input id="newTask" placeholder="What will you work on?"><button onclick="addTask()">Add</button></div>
+      <ul id="tasks"></ul>
+    </section>
+
+    <section class="card"><h2>Notifications</h2><ul id="notes"></ul></section>
+    <section class="card"><h2>Leaderboard</h2><ul id="board"></ul></section>
+    <section class="card"><h2>System status</h2><div id="svcs"></div></section>
+  </main>
+</div>
+
+<script>
+const ICON = { 'first-focus':'🎯', 'on-fire':'🔥', 'century':'💯', 'marathoner':'🏃', 'level-5':'⭐' };
+const EMOJI = ['😫','😕','😐','🙂','🤩'];
+let user = '', minutes = 25, timerId = null;
+const $ = (id) => document.getElementById(id);
+const api = async (path, method = 'GET', data) => {
+  const r = await fetch('/api' + path, { method, headers: { 'Content-Type': 'application/json' }, body: data ? JSON.stringify(data) : undefined });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || 'request failed');
+  return j;
+};
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+
+async function join() {
+  try {
+    const u = await api('/users', 'POST', { username: $('name').value });
+    user = u.username; localStorage.setItem('fq-user', user); start();
+  } catch (e) { $('loginErr').textContent = e.message; }
+}
+function start() {
+  $('login').style.display = 'none'; $('app').style.display = 'block'; $('who').textContent = user;
+  $('moods').innerHTML = EMOJI.map((e, i) => '<button class="alt" onclick="setMood(' + (i + 1) + ')">' + e + '</button>').join('');
+  api('/quote').then((q) => ($('quote').textContent = q.quote)).catch(() => {});
+  setMood(3); refresh(); setInterval(refresh, 5000);
+}
+async function setMood(m) {
+  const r = await api('/mood', 'POST', { user, mood: m });
+  minutes = r.suggestedMinutes; $('tip').textContent = r.tip; showTime(minutes * 60);
+}
+function showTime(sec) { $('timer').textContent = String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0'); }
+function startTimer() {
+  clearInterval(timerId); let left = minutes * 60; showTime(left);
+  timerId = setInterval(() => { left--; showTime(left); if (left <= 0) { clearInterval(timerId); logNow(); } }, 1000);
+}
+async function logNow() {
+  clearInterval(timerId);
+  try {
+    const r = await api('/focus/complete', 'POST', { user, minutes });
+    $('result').textContent = 'Session saved: +' + r.points + ' XP' + (r.newBadges.length ? ', new badge: ' + r.newBadges.map((b) => b.name).join(', ') : '');
+    showTime(minutes * 60); refresh();
+  } catch (e) { $('result').textContent = 'Error: ' + e.message; }
+}
+async function addTask() {
+  const t = $('newTask').value.trim(); if (!t) return;
+  await api('/tasks', 'POST', { user, title: t }); $('newTask').value = ''; refresh();
+}
+async function finishTask(id) { await api('/tasks/' + id + '/done', 'POST', {}); refresh(); }
+
+// Each panel is loaded on its own, so one broken service does not freeze the whole page.
+async function refresh() {
+  const get = (p) => api(p).catch((e) => { console.warn(p, e.message); return null; });
+  const u = encodeURIComponent(user);
+  const [a, tasks, notes, board, svcs] = await Promise.all([
+    get('/analytics/' + u), get('/tasks?user=' + u), get('/notifications/' + u), get('/leaderboard'), get('/services'),
+  ]);
+  if (a) {
+    $('level').textContent = a.xp.level; $('xp').textContent = a.xp.xp; $('xpbar').style.width = (a.xp.xp % 100) + '%';
+    $('streak').textContent = a.streak.current; $('sessions').textContent = a.focus.sessions;
+    $('minutes').textContent = a.focus.totalMinutes; $('tasksDone').textContent = a.tasks.done + '/' + a.tasks.total;
+    $('badges').innerHTML = a.badges.length ? a.badges.map((b) => '<span class="badge" title="' + esc(b.description) + '">' + (ICON[b.id] || '🏅') + ' ' + esc(b.name) + '</span>').join('') : 'None yet';
+  }
+  if (tasks) $('tasks').innerHTML = tasks.map((t) => '<li class="' + (t.done ? 'done' : '') + '">' + esc(t.title) + (t.done ? '' : ' <button class="alt" onclick="finishTask(' + t.id + ')">done</button>') + '</li>').join('') || '<li class="muted">No tasks yet</li>';
+  if (notes) $('notes').innerHTML = notes.map((n) => '<li>' + esc(n.message) + '</li>').join('') || '<li class="muted">Nothing yet</li>';
+  if (board) $('board').innerHTML = board.map((e) => '<li>#' + e.rank + ' ' + esc(e.user) + ' - ' + e.xp + ' XP (lvl ' + e.level + ')</li>').join('') || '<li class="muted">No players with XP yet</li>';
+  if (svcs) $('svcs').innerHTML = Object.entries(svcs).map(([n, st]) => '<span class="svc"><span class="dot ' + st + '"></span>' + n + '</span>').join('');
+}
+if (localStorage.getItem('fq-user')) { user = localStorage.getItem('fq-user'); api('/users', 'POST', { username: user }).then(start).catch(() => {}); }
+</script>
+</body>
+</html>
